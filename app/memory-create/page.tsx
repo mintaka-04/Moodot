@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { X } from "lucide-react"
 import { getSupabaseBrowserClient } from "@/lib/supabase/client"
@@ -12,6 +12,16 @@ import { validateMemoryMutationInput } from "@/lib/memory-validation"
 import { BottomNavigation } from "@/components/moodot/bottom-navigation"
 import { EMOTION_ID_MAP, MemoryForm, type MoodType, type UploadStatus, type WithType } from "@/components/moodot/memory-form"
 import { reverseGeocode } from "@/lib/location/reverse-geocode"
+import { calcDaySegment, type DaySegment } from "@/lib/day-segment"
+import { fetchWeatherForMemory, type WeatherCondition } from "@/lib/weather"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog"
 
 function getBrowserCurrentPosition(): Promise<{ lat: number; lng: number } | null> {
   if (typeof window === "undefined" || !navigator.geolocation) {
@@ -41,7 +51,12 @@ export default function CreatePage() {
   const router = useRouter()
   const [mood,            setMood]            = useState<MoodType>("good")
   const [withWho,         setWithWho]         = useState<WithType>("solo")
+  const [withWhomText,    setWithWhomText]    = useState<string>("")
   const [memoryAt,        setMemoryAt]        = useState<string>("")
+  const [daySegment,      setDaySegment]      = useState<DaySegment | null>(null)
+  const [isDaySegmentLoading, setIsDaySegmentLoading] = useState<boolean>(false)
+  const [weather,         setWeather]         = useState<WeatherCondition | null>(null)
+  const [isWeatherLoading, setIsWeatherLoading] = useState<boolean>(false)
   const [title,           setTitle]           = useState<string>("")
   const [text,            setText]            = useState<string>("")
   const [imageUrl,        setImageUrl]        = useState<string | null>(null)
@@ -53,6 +68,11 @@ export default function CreatePage() {
   const [placeName,       setPlaceName]       = useState<string>("")
   const [isSaving,        setIsSaving]        = useState<boolean>(false)
   const [geoLoading,      setGeoLoading]      = useState<boolean>(false)
+  const [showLoginRequired, setShowLoginRequired] = useState<boolean>(false)
+
+  // Prevent auto-recalc after user manually picks a value
+  const isDaySegmentManualRef = useRef(false)
+  const isWeatherManualRef    = useRef(false)
 
   // ── 이미지 Blob URL 정리 ───────────────────────────────────────────────────
   useEffect(() => {
@@ -85,15 +105,45 @@ export default function CreatePage() {
       .finally(() => setGeoLoading(false))
   }, [])
 
+  // ── day_segment 자동 계산 (memoryAt or 위치 변경 시) ─────────────────────
+  useEffect(() => {
+    if (locationLat == null || locationLng == null || !memoryAt) {
+      if (!isDaySegmentManualRef.current) setDaySegment(null)
+      return
+    }
+    const date = new Date(memoryAt)
+    if (isNaN(date.getTime())) return
+    if (!isDaySegmentManualRef.current) {
+      setIsDaySegmentLoading(true)
+      setDaySegment(calcDaySegment(date, locationLat, locationLng))
+      setIsDaySegmentLoading(false)
+    }
+  }, [locationLat, locationLng, memoryAt])
+
+  // ── weather 자동 조회 (memoryAt or 위치 변경 시) ──────────────────────────
+  useEffect(() => {
+    if (locationLat == null || locationLng == null || !memoryAt) return
+    if (isWeatherManualRef.current) return
+
+    const date = new Date(memoryAt)
+    if (isNaN(date.getTime())) return
+
+    let cancelled = false
+    setIsWeatherLoading(true)
+    fetchWeatherForMemory(locationLat, locationLng, date).then((result) => {
+      if (cancelled) return
+      if (!isWeatherManualRef.current) setWeather(result)
+      setIsWeatherLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [locationLat, locationLng, memoryAt])
+
   // ── Handlers ──────────────────────────────────────────────────────────────
-  const handlePhotoUpload = async (file: File) => {
+  const handlePhotoUpload = async (file: File, userId: string) => {
     setUploadStatus("uploading")
     try {
-      const supabase = getSupabaseBrowserClient()
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) throw new Error("로그인이 필요합니다.")
       const uploadFile = await compressImage(file)
-      const path = await uploadImage(uploadFile, user.id)
+      const path = await uploadImage(uploadFile, userId)
       setImageUrl(path)
       setUploadStatus("success")
     } catch (error) {
@@ -104,10 +154,16 @@ export default function CreatePage() {
     }
   }
 
-  const handlePhotoSelected = (file: File) => {
+  const handlePhotoSelected = async (file: File) => {
+    const supabase = getSupabaseBrowserClient()
+    const { data: { user } } = await supabase.auth.getUser()
+    if (!user) {
+      setShowLoginRequired(true)
+      return
+    }
     if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl)
     setImagePreviewUrl(URL.createObjectURL(file))
-    void handlePhotoUpload(file)
+    void handlePhotoUpload(file, user.id)
   }
 
   const handleLocationSelect = async (lat: number, lng: number) => {
@@ -150,11 +206,14 @@ export default function CreatePage() {
       image_url:      imageUrl,
       emotion_id:     EMOTION_ID_MAP[mood],
       with_whom:      withWho === "solo" ? "Solo" : "Together",
+      with_whom_text: withWhomText.trim() === "" ? null : withWhomText.trim(),
       location_lat:   locationLat,
       location_lng:   locationLng,
       location_label: locationLabel.trim() === "" ? null : locationLabel.trim(),
       place_name:     placeName.trim() === "" ? null : placeName.trim(),
       memory_at:      memoryAtIso,
+      day_segment:    daySegment,
+      weather:        weather,
     }
     const validation = validateMemoryMutationInput(input)
     if (!validation.ok) {
@@ -177,6 +236,32 @@ export default function CreatePage() {
 
   return (
     <div className="min-h-screen bg-mb-bg text-mb-dark">
+      <Dialog open={showLoginRequired} onOpenChange={setShowLoginRequired}>
+        <DialogContent showCloseButton={false} className="max-w-[320px] rounded-2xl text-center">
+          <DialogHeader className="items-center">
+            <DialogTitle className="text-base font-bold text-mb-dark">로그인이 필요한 기능이에요</DialogTitle>
+            <DialogDescription className="text-[13px] text-mb-muted">
+              사진 첨부는 로그인 후 이용할 수 있어요.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex-row justify-center gap-2 sm:justify-center">
+            <button
+              type="button"
+              onClick={() => setShowLoginRequired(false)}
+              className="flex-1 rounded-full border border-[#AAB3B633] py-2.5 text-[13px] font-semibold text-mb-muted"
+            >
+              취소
+            </button>
+            <button
+              type="button"
+              onClick={() => router.push("/login")}
+              className="flex-1 rounded-full bg-gradient-to-br from-mb-primary to-mb-secondary py-2.5 text-[13px] font-semibold text-white"
+            >
+              로그인하기
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <header className="fixed top-0 left-0 right-0 z-50 h-16 bg-mb-bg/80 backdrop-blur-md">
         <div className="mx-auto flex h-full max-w-[375px] items-center justify-between px-5">
           <button
@@ -199,8 +284,22 @@ export default function CreatePage() {
           onMoodChange={setMood}
           withWho={withWho}
           onWithWhoChange={setWithWho}
+          withWhomText={withWhomText}
+          onWithWhomTextChange={setWithWhomText}
           memoryAt={memoryAt}
           onMemoryAtChange={setMemoryAt}
+          daySegment={daySegment}
+          onDaySegmentChange={(v) => {
+            isDaySegmentManualRef.current = true
+            setDaySegment(v)
+          }}
+          isDaySegmentLoading={isDaySegmentLoading}
+          weather={weather}
+          onWeatherChange={(v) => {
+            isWeatherManualRef.current = true
+            setWeather(v)
+          }}
+          isWeatherLoading={isWeatherLoading}
           title={title}
           onTitleChange={setTitle}
           text={text}

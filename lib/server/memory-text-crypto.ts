@@ -23,6 +23,18 @@ export type EncryptedMemoryTextPayload = {
   text_key_version: number
 }
 
+export type WithWhomTextRecord = {
+  with_whom_text_ciphertext: string | null
+  with_whom_text_iv: string | null
+  with_whom_text_key_version: number | null
+}
+
+export type EncryptedWithWhomTextPayload = {
+  with_whom_text_ciphertext: string | null
+  with_whom_text_iv: string | null
+  with_whom_text_key_version: number
+}
+
 function decodeEncryptionKey(rawValue: string): Buffer {
   const trimmed = rawValue.trim()
 
@@ -77,6 +89,60 @@ export function encryptMemoryText(text: string | null): EncryptedMemoryTextPaylo
     text_iv: iv.toString("base64"),
     text_key_version: CURRENT_TEXT_KEY_VERSION,
   }
+}
+
+export function encryptWithWhomText(text: string | null): EncryptedWithWhomTextPayload {
+  if (text == null || text === "") {
+    return {
+      with_whom_text_ciphertext: null,
+      with_whom_text_iv: null,
+      with_whom_text_key_version: CURRENT_TEXT_KEY_VERSION,
+    }
+  }
+
+  const iv = randomBytes(IV_LENGTH)
+  const cipher = createCipheriv(ALGORITHM, getEncryptionKey(), iv)
+  const encrypted = Buffer.concat([cipher.update(text, "utf8"), cipher.final()])
+  const authTag = cipher.getAuthTag()
+  const payload = Buffer.concat([encrypted, authTag]).toString("base64")
+
+  return {
+    with_whom_text_ciphertext: payload,
+    with_whom_text_iv: iv.toString("base64"),
+    with_whom_text_key_version: CURRENT_TEXT_KEY_VERSION,
+  }
+}
+
+export function decryptWithWhomText(record: WithWhomTextRecord): string | null {
+  if (!record.with_whom_text_ciphertext) return null
+
+  if (!record.with_whom_text_iv) {
+    throw new Error("Encrypted with_whom_text is missing its IV.")
+  }
+
+  const keyVersion = record.with_whom_text_key_version ?? CURRENT_TEXT_KEY_VERSION
+  if (keyVersion !== CURRENT_TEXT_KEY_VERSION) {
+    throw new Error(`Unsupported with_whom_text key version: ${keyVersion}`)
+  }
+
+  const payload = Buffer.from(record.with_whom_text_ciphertext, "base64")
+  if (payload.length <= AUTH_TAG_LENGTH) {
+    throw new Error("Encrypted with_whom_text payload is invalid.")
+  }
+
+  const ciphertext = payload.subarray(0, payload.length - AUTH_TAG_LENGTH)
+  const authTag = payload.subarray(payload.length - AUTH_TAG_LENGTH)
+  const iv = Buffer.from(record.with_whom_text_iv, "base64")
+
+  const decipher = createDecipheriv(ALGORITHM, getEncryptionKey(), iv)
+  decipher.setAuthTag(authTag)
+
+  const decrypted = Buffer.concat([
+    decipher.update(ciphertext),
+    decipher.final(),
+  ])
+
+  return decrypted.toString("utf8")
 }
 
 export function decryptMemoryText(record: MemoryTextRecord): string | null {

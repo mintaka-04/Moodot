@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { X } from "lucide-react"
 import { getSupabaseBrowserClient } from "@/lib/supabase/client"
@@ -19,6 +19,8 @@ import {
   type WithType,
 } from "@/components/moodot/memory-form"
 import { reverseGeocode } from "@/lib/location/reverse-geocode"
+import { calcDaySegment, type DaySegment } from "@/lib/day-segment"
+import { fetchWeatherForMemory, type WeatherCondition } from "@/lib/weather"
 
 function toDatetimeLocal(iso: string | null): string {
   if (!iso) return ""
@@ -42,7 +44,12 @@ export default function EditMemoryPage() {
   // form state
   const [mood,            setMood]            = useState<MoodType>("good")
   const [withWho,         setWithWho]         = useState<WithType>("solo")
+  const [withWhomText,    setWithWhomText]    = useState("")
   const [memoryAt,        setMemoryAt]        = useState("")
+  const [daySegment,      setDaySegment]      = useState<DaySegment | null>(null)
+  const [isDaySegmentLoading, setIsDaySegmentLoading] = useState(false)
+  const [weather,         setWeather]         = useState<WeatherCondition | null>(null)
+  const [isWeatherLoading, setIsWeatherLoading] = useState(false)
   const [title,           setTitle]           = useState("")
   const [text,            setText]            = useState("")
   const [imageUrl,        setImageUrl]        = useState<string | null>(null)
@@ -55,6 +62,9 @@ export default function EditMemoryPage() {
   const [isSaving,        setIsSaving]        = useState(false)
   const [isLoading,       setIsLoading]       = useState(true)
 
+  const isDaySegmentManualRef = useRef(false)
+  const isWeatherManualRef    = useRef(false)
+
   // ── 기존 기록 로드 ──────────────────────────────────────────────────────────
   useEffect(() => {
     const load = async () => {
@@ -62,6 +72,7 @@ export default function EditMemoryPage() {
         const data = await getMemoryById(memoryId)
         setMood(EMOTION_ID_REVERSE[data.emotion_id ?? 1] ?? "good")
         setWithWho((data.with_whom ?? "Solo").toLowerCase() === "together" ? "together" : "solo")
+        setWithWhomText(data.with_whom_text ?? "")
         setMemoryAt(toDatetimeLocal(data.memory_at))
         setTitle(data.title ?? "")
         setText(data.text ?? "")
@@ -78,6 +89,14 @@ export default function EditMemoryPage() {
         setLocationLat(data.location_lat ?? null)
         setLocationLng(data.location_lng ?? null)
         setPlaceName(data.place_name ?? "")
+        if (data.day_segment) {
+          isDaySegmentManualRef.current = true
+          setDaySegment(data.day_segment as DaySegment)
+        }
+        if (data.weather) {
+          isWeatherManualRef.current = true
+          setWeather(data.weather as WeatherCondition)
+        }
       } catch (e) {
         logger.error("[memory/edit] load error:", e)
         alert("기존 기록을 불러오지 못했습니다.")
@@ -88,6 +107,35 @@ export default function EditMemoryPage() {
     }
     void load()
   }, [memoryId, router])
+
+  // ── day_segment 재계산 (memoryAt or 위치 변경 시, 로딩 완료 후) ───────────
+  useEffect(() => {
+    if (isLoading) return
+    if (locationLat == null || locationLng == null || !memoryAt) return
+    if (isDaySegmentManualRef.current) return
+    const date = new Date(memoryAt)
+    if (isNaN(date.getTime())) return
+    setIsDaySegmentLoading(true)
+    setDaySegment(calcDaySegment(date, locationLat, locationLng))
+    setIsDaySegmentLoading(false)
+  }, [locationLat, locationLng, memoryAt, isLoading])
+
+  // ── weather 재조회 (memoryAt or 위치 변경 시, 로딩 완료 후) ──────────────
+  useEffect(() => {
+    if (isLoading) return
+    if (locationLat == null || locationLng == null || !memoryAt) return
+    if (isWeatherManualRef.current) return
+    const date = new Date(memoryAt)
+    if (isNaN(date.getTime())) return
+    let cancelled = false
+    setIsWeatherLoading(true)
+    fetchWeatherForMemory(locationLat, locationLng, date).then((result) => {
+      if (cancelled) return
+      if (!isWeatherManualRef.current) setWeather(result)
+      setIsWeatherLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [locationLat, locationLng, memoryAt, isLoading])
 
   const handlePhotoUpload = async (file: File) => {
     setUploadStatus("uploading")
@@ -153,11 +201,14 @@ export default function EditMemoryPage() {
       image_url:      imageUrl,
       emotion_id:     EMOTION_ID_MAP[mood],
       with_whom:      withWho === "solo" ? "Solo" : "Together",
+      with_whom_text: withWhomText.trim() || null,
       memory_at:      memoryAtIso,
       location_lat:   locationLat,
       location_lng:   locationLng,
       location_label: locationLabel.trim() || null,
       place_name:     placeName.trim() || null,
+      day_segment:    daySegment,
+      weather:        weather,
     }
     const validation = validateMemoryMutationInput(input)
     if (!validation.ok) {
@@ -212,8 +263,22 @@ export default function EditMemoryPage() {
           onMoodChange={setMood}
           withWho={withWho}
           onWithWhoChange={setWithWho}
+          withWhomText={withWhomText}
+          onWithWhomTextChange={setWithWhomText}
           memoryAt={memoryAt}
           onMemoryAtChange={setMemoryAt}
+          daySegment={daySegment}
+          onDaySegmentChange={(v) => {
+            isDaySegmentManualRef.current = true
+            setDaySegment(v)
+          }}
+          isDaySegmentLoading={isDaySegmentLoading}
+          weather={weather}
+          onWeatherChange={(v) => {
+            isWeatherManualRef.current = true
+            setWeather(v)
+          }}
+          isWeatherLoading={isWeatherLoading}
           title={title}
           onTitleChange={setTitle}
           text={text}

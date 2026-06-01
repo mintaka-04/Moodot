@@ -9,7 +9,7 @@ import {
   toPublicMemoryRow,
   type MemoryDbRow,
 } from "@/lib/server/memory-records"
-import { encryptMemoryText } from "@/lib/server/memory-text-crypto"
+import { encryptMemoryText, encryptWithWhomText } from "@/lib/server/memory-text-crypto"
 import { getSupabaseServerClient } from "@/lib/supabase/server"
 
 export const runtime = "nodejs"
@@ -66,13 +66,15 @@ async function readJsonBody(request: Request) {
 }
 
 function buildCreatePayload(input: CreateMemoryInput, userId: string) {
-  const encryptedText = encryptMemoryText(input.text)
+  const { text, with_whom_text, ...rest } = input
+  const encryptedText = encryptMemoryText(text)
+  const encryptedWithWhomText = encryptWithWhomText(with_whom_text)
 
   return {
-    ...input,
+    ...rest,
     user_id: userId,
-    text: null,
     ...encryptedText,
+    ...encryptedWithWhomText,
   }
 }
 

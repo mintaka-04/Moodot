@@ -9,11 +9,13 @@ import {
   Leaf,
   MapPinned,
   Meh,
+  Plus,
   Smile,
   Trash2,
   type LucideIcon,
 } from "lucide-react"
 import { MemoryMap } from "@/components/moodot/memory-map"
+import { DAY_SEGMENTS, WEATHER_CONDITIONS, type DaySegment, type WeatherCondition } from "@/lib/memory-fields"
 
 export type MoodType = "good" | "bad" | "sad" | "calm"
 export type WithType = "solo" | "together"
@@ -52,8 +54,16 @@ type MemoryFormProps = {
   onMoodChange: (mood: MoodType) => void
   withWho: WithType
   onWithWhoChange: (withWho: WithType) => void
+  withWhomText: string
+  onWithWhomTextChange: (value: string) => void
   memoryAt: string
   onMemoryAtChange: (memoryAt: string) => void
+  daySegment: DaySegment | null
+  onDaySegmentChange: (value: DaySegment | null) => void
+  isDaySegmentLoading?: boolean
+  weather: WeatherCondition | null
+  onWeatherChange: (value: WeatherCondition | null) => void
+  isWeatherLoading?: boolean
   title: string
   onTitleChange: (title: string) => void
   text: string
@@ -93,8 +103,16 @@ export function MemoryForm({
   onMoodChange,
   withWho,
   onWithWhoChange,
+  withWhomText,
+  onWithWhomTextChange,
   memoryAt,
   onMemoryAtChange,
+  daySegment,
+  onDaySegmentChange,
+  isDaySegmentLoading = false,
+  weather,
+  onWeatherChange,
+  isWeatherLoading = false,
   title,
   onTitleChange,
   text,
@@ -117,6 +135,8 @@ export function MemoryForm({
 }: MemoryFormProps) {
   const datetimeInputRef = useRef<HTMLInputElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const withWhomTextRef = useRef<HTMLInputElement>(null)
+  const withWhomTextOpen = withWhomText.length > 0
   const memoryAtText = formatMemoryAtText(memoryAt)
   const hasLocation = locationLat !== null && locationLng !== null
 
@@ -184,8 +204,32 @@ export function MemoryForm({
         })}
       </section>
 
-      <section className="flex flex-col gap-3">
-        <h3 className="font-body text-[14px] font-bold text-mb-dark">Who were you with?</h3>
+      <section className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <h3 className="font-body text-[14px] font-bold text-mb-dark">Who were you with?</h3>
+          <button
+            type="button"
+            onClick={() => {
+              if (withWhomTextOpen) {
+                onWithWhomTextChange("")
+              } else {
+                requestAnimationFrame(() => withWhomTextRef.current?.focus())
+                onWithWhomTextChange(" ")
+              }
+            }}
+            className="flex h-6 w-6 items-center justify-center rounded-full transition-colors"
+            style={{
+              backgroundColor: withWhomTextOpen ? "#7CC4D820" : "#EFF4F6",
+              color: withWhomTextOpen ? "#7CC4D8" : "#AAB3B6",
+            }}
+            aria-label={withWhomTextOpen ? "동행자 메모 닫기" : "동행자 이름/메모 추가"}
+          >
+            <Plus
+              className="h-3.5 w-3.5 transition-transform duration-200"
+              style={{ transform: withWhomTextOpen ? "rotate(45deg)" : "none" }}
+            />
+          </button>
+        </div>
         <div className="flex rounded-full bg-[#EFF4F6] p-1">
           {(["solo", "together"] as WithType[]).map((value) => (
             <button
@@ -202,9 +246,20 @@ export function MemoryForm({
             </button>
           ))}
         </div>
+        {withWhomTextOpen && (
+          <input
+            ref={withWhomTextRef}
+            type="text"
+            value={withWhomText.trimStart()}
+            onChange={(e) => onWithWhomTextChange(e.target.value)}
+            placeholder="함께한 사람 (예: 민지, 팀원들)"
+            maxLength={100}
+            className="w-full rounded-xl border border-[#AAB3B61A] bg-white px-5 py-3 text-[14px] font-medium text-mb-dark placeholder:text-[#AAB3B6] shadow-[0px_2px_8px_rgba(43,52,54,0.02)] outline-none focus:ring-1 focus:ring-mb-primary"
+          />
+        )}
       </section>
 
-      <section>
+      <section className="flex flex-col gap-2">
         <button
           type="button"
           onClick={handleMemoryAtPick}
@@ -223,6 +278,32 @@ export function MemoryForm({
           onChange={(event) => onMemoryAtChange(event.target.value)}
           className="sr-only"
         />
+
+        {/* Day segment — auto-calculated from time + location */}
+        <div className="flex items-center justify-between rounded-xl border border-[#AAB3B61A] bg-white px-4 py-3 shadow-[0px_2px_8px_rgba(43,52,54,0.02)]">
+          <span className="text-[13px] font-medium text-mb-muted">
+            {isDaySegmentLoading
+              ? "시간대 계산 중..."
+              : daySegment
+                ? `🌤 ${daySegment}`
+                : "🌤 시간대 (위치 필요)"}
+          </span>
+          <select
+            value={daySegment ?? ""}
+            onChange={(e) =>
+              onDaySegmentChange((e.target.value as DaySegment) || null)
+            }
+            className="rounded-md border border-[#AAB3B633] bg-[#F8FAFB] px-2 py-1 text-[12px] font-medium text-mb-dark outline-none focus:ring-1 focus:ring-mb-primary"
+            aria-label="시간대 직접 선택"
+          >
+            <option value="">자동</option>
+            {DAY_SEGMENTS.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </div>
       </section>
 
       <section>
@@ -311,7 +392,7 @@ export function MemoryForm({
       </section>
 
       {hasLocation ? (
-        <section>
+        <section className="flex flex-col gap-2">
           <input
             type="text"
             placeholder="장소 별칭 입력 (예: 우리집, 회사)"
@@ -319,6 +400,32 @@ export function MemoryForm({
             onChange={(event) => onPlaceNameChange(event.target.value)}
             className="w-full rounded-xl border border-[#AAB3B61A] bg-white px-5 py-4 text-[14px] font-semibold text-mb-dark placeholder:text-[#AAB3B6] shadow-[0px_2px_8px_rgba(43,52,54,0.02)] outline-none focus:ring-1 focus:ring-mb-primary"
           />
+
+          {/* Weather — auto-fetched from location + time */}
+          <div className="flex items-center justify-between rounded-xl border border-[#AAB3B61A] bg-white px-4 py-3 shadow-[0px_2px_8px_rgba(43,52,54,0.02)]">
+            <span className="text-[13px] font-medium text-mb-muted">
+              {isWeatherLoading
+                ? "날씨 조회 중..."
+                : weather
+                  ? `☁ ${weather}`
+                  : "☁ 날씨 정보 없음"}
+            </span>
+            <select
+              value={weather ?? ""}
+              onChange={(e) =>
+                onWeatherChange((e.target.value as WeatherCondition) || null)
+              }
+              className="rounded-md border border-[#AAB3B633] bg-[#F8FAFB] px-2 py-1 text-[12px] font-medium text-mb-dark outline-none focus:ring-1 focus:ring-mb-primary"
+              aria-label="날씨 직접 선택"
+            >
+              <option value="">자동</option>
+              {WEATHER_CONDITIONS.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
         </section>
       ) : null}
 

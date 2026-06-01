@@ -1,10 +1,15 @@
+import { DAY_SEGMENTS, WEATHER_CONDITIONS } from "@/lib/memory-fields"
+
 export const MEMORY_TEXT_MAX_LENGTH = 10_000
 export const MEMORY_TITLE_MAX_LENGTH = 100
 export const MEMORY_PLACE_NAME_MAX_LENGTH = 80
 export const MEMORY_LOCATION_LABEL_MAX_LENGTH = 500
+export const MEMORY_WITH_WHOM_TEXT_MAX_LENGTH = 100
 
 const ALLOWED_EMOTION_IDS = new Set([1, 2, 3, 4])
 const ALLOWED_WITH_WHOM = new Set(["Solo", "Together"])
+const ALLOWED_DAY_SEGMENTS = new Set<string>(DAY_SEGMENTS)
+const ALLOWED_WEATHER_CONDITIONS = new Set<string>(WEATHER_CONDITIONS)
 
 export type MemoryMutationInput = {
   title: string | null
@@ -12,11 +17,14 @@ export type MemoryMutationInput = {
   image_url: string | null
   emotion_id: number
   with_whom: string
+  with_whom_text: string | null
   memory_at: string | null
   location_lat: number | null
   location_lng: number | null
   location_label: string | null
   place_name: string | null
+  day_segment: string | null
+  weather: string | null
 }
 
 type ValidationResult =
@@ -78,6 +86,22 @@ export function validateMemoryMutationInput(input: unknown): ValidationResult {
     return { ok: false, error: "동행 여부가 올바르지 않습니다." }
   }
 
+  if (
+    input.day_segment !== undefined &&
+    input.day_segment !== null &&
+    (typeof input.day_segment !== "string" || !ALLOWED_DAY_SEGMENTS.has(input.day_segment))
+  ) {
+    return { ok: false, error: "시간대 값이 올바르지 않습니다." }
+  }
+
+  if (
+    input.weather !== undefined &&
+    input.weather !== null &&
+    (typeof input.weather !== "string" || !ALLOWED_WEATHER_CONDITIONS.has(input.weather))
+  ) {
+    return { ok: false, error: "날씨 값이 올바르지 않습니다." }
+  }
+
   const title = optionalString(
     input.title,
     MEMORY_TITLE_MAX_LENGTH,
@@ -110,6 +134,14 @@ export function validateMemoryMutationInput(input: unknown): ValidationResult {
   )
   if (!locationLabel.ok) return locationLabel
 
+  const withWhomText = optionalString(
+    input.with_whom_text,
+    MEMORY_WITH_WHOM_TEXT_MAX_LENGTH,
+    "동행자 메모는 100자 이하로 입력해 주세요.",
+    "동행자 메모 형식이 올바르지 않습니다.",
+  )
+  if (!withWhomText.ok) return withWhomText
+
   const imageUrl = optionalString(
     input.image_url,
     2048,
@@ -135,11 +167,14 @@ export function validateMemoryMutationInput(input: unknown): ValidationResult {
       image_url: imageUrl.value,
       emotion_id: input.emotion_id,
       with_whom: input.with_whom,
+      with_whom_text: withWhomText.value,
       memory_at: memoryAt.value,
       location_lat: locationLat.value,
       location_lng: locationLng.value,
       location_label: locationLabel.value,
       place_name: placeName.value,
+      day_segment: (input.day_segment as string | null) ?? null,
+      weather: (input.weather as string | null) ?? null,
     },
   }
 }

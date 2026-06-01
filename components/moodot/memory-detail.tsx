@@ -83,12 +83,31 @@ export function MemoryDetail({ id }: { id: number }) {
           <p className="font-body text-[11px] font-bold text-mb-muted uppercase tracking-[0.15em]">
             {formatDate(memory.memory_at)}
           </p>
+          {(memory.day_segment || memory.weather) && (
+            <div className="flex items-center gap-1.5">
+              {memory.day_segment && (
+                <span className="rounded-full bg-mb-unselected px-2 py-0.5 font-body text-[10px] font-semibold text-mb-muted">
+                  🌤 {memory.day_segment}
+                </span>
+              )}
+              {memory.weather && (
+                <span className="rounded-full bg-mb-unselected px-2 py-0.5 font-body text-[10px] font-semibold text-mb-muted">
+                  ☁ {memory.weather}
+                </span>
+              )}
+            </div>
+          )}
           <div className="flex items-center gap-1.5 text-mb-muted/70">
             <WithWhomIcon className="w-3.5 h-3.5" />
             <span className="font-body text-[10px] font-bold uppercase tracking-widest">
               {withWhomLabel}
             </span>
           </div>
+          {memory.with_whom_text?.trim() && (
+            <p className="font-body text-[11px] text-mb-muted/80 italic">
+              {memory.with_whom_text}
+            </p>
+          )}
         </div>
       </header>
 

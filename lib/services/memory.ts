@@ -11,12 +11,15 @@ export type MemoryRow = {
   image_url: string | null
   emotion_id: number | null
   with_whom: string | null
+  with_whom_text: string | null
   memory_at: string | null
   place_name: string | null
   location_label: string | null
   location_lat: number | null
   location_lng: number | null
   processed: boolean | null
+  day_segment: string | null
+  weather: string | null
 }
 
 export type CreateMemoryInput = MemoryMutationInput

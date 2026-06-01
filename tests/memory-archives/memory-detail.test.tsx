@@ -50,11 +50,15 @@ function makeMemory(overrides: Partial<MemoryRow> = {}): MemoryRow {
     image_url: null,
     emotion_id: 1,
     with_whom: "Solo",
+    with_whom_text: null,
     memory_at: "2026-04-21T10:30:00.000Z",
     place_name: null,
     location_label: null,
     location_lat: null,
     location_lng: null,
+    processed: null,
+    day_segment: null,
+    weather: null,
     ...overrides,
   }
 }
