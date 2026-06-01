@@ -6,7 +6,6 @@ import { Smile, Frown, CloudRain, Leaf, User, Users, MapPin, Pencil } from "luci
 import { getMemoryById, type MemoryRow } from "@/lib/services/memory"
 import logger from "@/lib/logger"
 import { SignedImage } from "@/components/moodot/signed-image"
-import { MemoryExportDrawer } from "@/components/moodot/memory-export-drawer"
 import { MemoryMap } from "@/components/moodot/memory-map"
 
 const EMOTION_MAP: Record<number, { icon: React.ElementType; color: string }> = {
@@ -169,8 +168,6 @@ export function MemoryDetail({ id }: { id: number }) {
         수정하기
       </button>
 
-      {/* 내보내기 */}
-      <MemoryExportDrawer memory={memory} />
     </div>
   )
 }

@@ -4,6 +4,7 @@ import Link from "next/link"
 import {
   ArrowLeft,
   CalendarDays,
+  Download,
   Info,
   LogOut,
   ShieldCheck,
@@ -15,6 +16,80 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { subscribeToAuth, signOut } from "@/lib/supabase/auth"
 import type { User } from "@supabase/supabase-js"
 import logger from "@/lib/logger"
+import { buildBackupZip, backupZipFilename, type BackupProgress } from "@/lib/export/backup"
+
+function BackupSection({ isSignedIn }: { isSignedIn: boolean }) {
+  const [progress, setProgress] = useState<BackupProgress | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const isRunning =
+    progress !== null && progress.stage !== "done"
+
+  const statusText = (() => {
+    if (!progress) return null
+    switch (progress.stage) {
+      case "loading":  return "기록 불러오는 중..."
+      case "images":   return `이미지 다운로드 중... (${progress.done}/${progress.total})`
+      case "zipping":  return "ZIP 생성 중..."
+      case "done":     return null
+    }
+  })()
+
+  const handleBackup = async () => {
+    if (isRunning) return
+    setError(null)
+    setProgress({ stage: "loading" })
+    try {
+      const blob = await buildBackupZip(setProgress)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = url
+      a.download = backupZipFilename()
+      a.click()
+      URL.revokeObjectURL(url)
+      setProgress({ stage: "done" })
+    } catch (e) {
+      logger.error("[profile/backup] error:", e)
+      setError(e instanceof Error ? e.message : "백업 생성에 실패했습니다.")
+      setProgress(null)
+    }
+  }
+
+  return (
+    <div className="flex items-start gap-3 p-5">
+      <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-mb-accent/15 text-mb-primary">
+        <Download className="h-4 w-4" />
+      </div>
+      <div className="flex flex-1 flex-col gap-2">
+        <div className="space-y-1">
+          <p className="text-sm font-semibold text-mb-dark">데이터 백업</p>
+          <p className="text-xs leading-5 text-mb-muted">
+            {isSignedIn
+              ? "모든 기록을 ZIP 파일로 내보냅니다. 이미지도 함께 포함됩니다."
+              : "로그인 후 백업 기능을 이용할 수 있어요."}
+          </p>
+        </div>
+
+        {isSignedIn && (
+          <>
+            <button
+              type="button"
+              onClick={handleBackup}
+              disabled={isRunning}
+              className="flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-mb-primary/30 bg-mb-primary/5 text-xs font-semibold text-mb-primary transition-colors hover:bg-mb-primary/10 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {isRunning ? statusText : "전체 백업 다운로드 (.zip)"}
+            </button>
+            {error && (
+              <p className="text-xs text-red-400">{error}</p>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
 
 export default function ProfilePage() {
   const [user, setUser] = useState<User | null | undefined>(undefined)
@@ -115,6 +190,7 @@ export default function ProfilePage() {
                 </p>
               </div>
             </div>
+            <BackupSection isSignedIn={user !== undefined && isSignedIn} />
           </div>
 
           {isSignedIn ? (

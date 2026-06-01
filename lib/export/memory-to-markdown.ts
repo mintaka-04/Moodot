@@ -20,27 +20,62 @@ function formatExportDate(value: string | null): string {
   })
 }
 
-export function memoryToMarkdown(memory: MemoryRow): string {
+function yamlEscape(value: string): string {
+  if (/[:#\[\]{}|>&*!,?'"]/.test(value) || value.includes("\n")) {
+    return `"${value.replace(/"/g, '\\"')}"`
+  }
+  return value
+}
+
+export type MemoryMarkdownOptions = {
+  imageRelativePath?: string | null
+  imageDownloadFailed?: boolean
+}
+
+export function memoryToMarkdown(
+  memory: MemoryRow,
+  opts: MemoryMarkdownOptions = {},
+): string {
   const title = memory.title?.trim() || "제목 없음"
-  const date = formatExportDate(memory.memory_at)
   const emotion = EMOTION_LABEL[memory.emotion_id ?? 1] ?? EMOTION_LABEL[1]
   const isTogether = (memory.with_whom ?? "").toLowerCase() === "together"
-  const withWhom = isTogether ? "👥 함께" : "👤 혼자"
   const place = memory.place_name?.trim() || memory.location_label?.trim() || null
 
   const lines: string[] = []
 
+  // YAML frontmatter
+  lines.push("---")
+  lines.push(`id: ${memory.id}`)
+  lines.push(`title: ${yamlEscape(title)}`)
+  lines.push(`date: ${memory.memory_at ?? ""}`)
+  lines.push(`mood: ${yamlEscape(emotion)}`)
+  lines.push(`with_whom: ${isTogether ? "Together" : "Solo"}`)
+  if (memory.with_whom_text?.trim()) {
+    lines.push(`with_whom_text: ${yamlEscape(memory.with_whom_text.trim())}`)
+  }
+  if (memory.day_segment) lines.push(`day_segment: ${memory.day_segment}`)
+  if (memory.weather)     lines.push(`weather: ${memory.weather}`)
+  if (place)              lines.push(`place: ${yamlEscape(place)}`)
+  if (memory.location_lat != null && memory.location_lng != null) {
+    lines.push(`location: "${memory.location_lat}, ${memory.location_lng}"`)
+  }
+  lines.push("---")
+  lines.push("")
+
   lines.push(`# ${title}`)
   lines.push("")
-  lines.push(`📅 ${date}`)
-  lines.push(`${emotion} · ${withWhom}`)
+  lines.push(`📅 ${formatExportDate(memory.memory_at)}  ${emotion}  ${isTogether ? "👥 함께" : "👤 혼자"}`)
+  if (memory.with_whom_text?.trim()) lines.push(`👥 ${memory.with_whom_text.trim()}`)
+  if (memory.day_segment || memory.weather) {
+    const ctx = [memory.day_segment, memory.weather].filter(Boolean).join(" · ")
+    lines.push(`🕐 ${ctx}`)
+  }
   if (place) lines.push(`📍 ${place}`)
   lines.push("")
   lines.push("---")
   lines.push("")
 
   if (memory.text?.trim()) {
-    // 줄바꿈 유지: Markdown에서 줄바꿈은 줄 끝 공백 2개
     lines.push(memory.text.trim().replace(/\n/g, "  \n"))
   } else {
     lines.push("_(본문 없음)_")
@@ -50,8 +85,16 @@ export function memoryToMarkdown(memory: MemoryRow): string {
   lines.push("---")
   lines.push("")
 
+  // Image section
   if (memory.image_url) {
-    lines.push(`사진: ${memory.image_url}`)
+    if (opts.imageDownloadFailed) {
+      lines.push(`이미지 백업 실패: ${memory.image_url}`)
+      lines.push(`원본 storage path: ${memory.image_url}`)
+    } else if (opts.imageRelativePath) {
+      lines.push(`![사진](${opts.imageRelativePath})`)
+    } else {
+      lines.push(`원본 storage path: ${memory.image_url}`)
+    }
   } else {
     lines.push("사진: 없음")
   }
